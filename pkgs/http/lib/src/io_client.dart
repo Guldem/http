@@ -4,6 +4,8 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import '../http.dart';
 import 'io_streamed_response.dart';
@@ -108,7 +110,11 @@ class IOClient extends BaseClient {
           'HTTP request failed. Client is already closed.', request.url);
     }
 
-    var stream = request.finalize();
+    Stream<List<int>> stream = request.finalize();
+    if (request case ProgressTracking(:final onSendProgress?)) {
+      stream =
+          _trackSendProgress(stream, onSendProgress, request.contentLength);
+    }
 
     try {
       var ioRequest = (await _inner!.openUrl(request.method, request.url))
@@ -181,12 +187,27 @@ class IOClient extends BaseClient {
         }
       }
 
+      final contentLength =
+          response.contentLength == -1 ? null : response.contentLength;
+
+      final onReceiveProgress = switch (request) {
+        ProgressTracking(:final onReceiveProgress) => onReceiveProgress,
+        _ => null,
+      };
+      var bytesReceived = 0;
+
       responseController = StreamController(
         onListen: () {
           if (abortHandler?.isAborted ?? false) return;
           responseListenStarted = true;
           ioResponseSubscription = response.listen(
-            responseController.add,
+            (chunk) {
+              if (onReceiveProgress != null && chunk.isNotEmpty) {
+                bytesReceived += chunk.length;
+                onReceiveProgress(bytesReceived, contentLength);
+              }
+              responseController.add(chunk);
+            },
             onDone: () {
               // `responseController.close` will trigger the `onCancel`
               // callback. Assign `ioResponseSubscription` to `null` to avoid
@@ -240,8 +261,7 @@ class IOClient extends BaseClient {
       return _IOStreamedResponseV2(
         responseController.stream,
         response.statusCode,
-        contentLength:
-            response.contentLength == -1 ? null : response.contentLength,
+        contentLength: contentLength,
         request: request,
         headers: headers,
         isRedirect: response.isRedirect,
@@ -263,6 +283,43 @@ class IOClient extends BaseClient {
       _inner!.close(force: true);
       _inner = null;
     }
+  }
+}
+
+/// The largest chunk of a request body that is written at once when the
+/// progress of the request is tracked.
+const _sendProgressChunkSize = 64 * 1024;
+
+/// Returns a stream that emits the bytes of [body] and calls [onSendProgress]
+/// as they are handed to `dart:io`.
+///
+/// Chunks larger than [_sendProgressChunkSize] are split so that bodies that
+/// are available all at once (such as that of a [Request]) report more than
+/// one progress event. `dart:io` pauses the stream while the socket is busy,
+/// so the pieces are handed over as the socket accepts them.
+Stream<List<int>> _trackSendProgress(
+  Stream<List<int>> body,
+  ProgressCallback onSendProgress,
+  int? total,
+) {
+  var bytesSent = 0;
+  return body.expand(_splitChunk).map((chunk) {
+    bytesSent += chunk.length;
+    onSendProgress(bytesSent, total);
+    return chunk;
+  });
+}
+
+Iterable<List<int>> _splitChunk(List<int> chunk) sync* {
+  if (chunk.length <= _sendProgressChunkSize) {
+    if (chunk.isNotEmpty) yield chunk;
+    return;
+  }
+  for (var start = 0; start < chunk.length; start += _sendProgressChunkSize) {
+    final end = min(start + _sendProgressChunkSize, chunk.length);
+    yield chunk is Uint8List
+        ? Uint8List.sublistView(chunk, start, end)
+        : chunk.sublist(start, end);
   }
 }
 

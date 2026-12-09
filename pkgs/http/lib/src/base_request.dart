@@ -12,6 +12,7 @@ import 'base_client.dart';
 import 'base_response.dart';
 import 'byte_stream.dart';
 import 'client.dart';
+import 'progress.dart';
 import 'streamed_response.dart';
 import 'utils.dart';
 
@@ -25,6 +26,9 @@ import 'utils.dart';
 /// Subclasses/implementers should mixin/implement [Abortable] to support
 /// request cancellation. A future breaking version of 'package:http' will
 /// merge [Abortable] into [BaseRequest], making it a requirement.
+///
+/// Subclasses/implementers can mixin/implement [ProgressTracking] to report
+/// the progress of the request and response bodies.
 abstract class BaseRequest {
   /// The HTTP method of the request.
   ///

@@ -21,5 +21,7 @@ void main() {
     correctCrossHostRedirect: true,
     supportsMultipartRequest: false,
     supportsAbort: true,
+    supportsSendProgress: true,
+    supportsReceiveProgress: true,
   );
 }

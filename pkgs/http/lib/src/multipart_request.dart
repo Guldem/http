@@ -10,6 +10,7 @@ import 'base_request.dart';
 import 'boundary_characters.dart';
 import 'byte_stream.dart';
 import 'multipart_file.dart';
+import 'progress.dart';
 import 'utils.dart';
 
 final _newlineRegExp = RegExp(r'\r\n|\r|\n');
@@ -172,4 +173,26 @@ final class AbortableMultipartRequest extends MultipartRequest with Abortable {
 
   @override
   final Future<void>? abortTrigger;
+}
+
+/// A [MultipartRequest] which supports progress reporting using
+/// [onSendProgress] and [onReceiveProgress], and abortion using
+/// [abortTrigger].
+///
+/// A future breaking version of 'package:http' will merge this into
+/// [MultipartRequest], making it a requirement.
+final class ProgressTrackingMultipartRequest extends MultipartRequest
+    with Abortable, ProgressTracking {
+  ProgressTrackingMultipartRequest(super.method, super.url,
+      {this.abortTrigger, this.onSendProgress, this.onReceiveProgress})
+      : super();
+
+  @override
+  final Future<void>? abortTrigger;
+
+  @override
+  final ProgressCallback? onSendProgress;
+
+  @override
+  final ProgressCallback? onReceiveProgress;
 }

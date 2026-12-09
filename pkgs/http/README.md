@@ -240,6 +240,54 @@ Future<void> main() async {
 [aborttrigger]: https://pub.dev/documentation/http/latest/http/Abortable/abortTrigger.html
 [requestabortedexception]: https://pub.dev/documentation/http/latest/http/RequestAbortedException-class.html
 
+## Tracking progress
+
+Some clients, such as [`BrowserClient`][browserclient], [`IOClient`][ioclient], and
+[`RetryClient`][retryclient], can report how much of the request body has been
+sent and how much of the response body has been received.
+
+Progress is only reported when using [`Client.send`][clientsend] or
+[`BaseRequest.send`][baserequestsend] with a
+[`ProgressTracking`][progresstracking] request (such as
+[`ProgressTrackingRequest`][progresstrackingrequest]).
+
+```dart
+import 'package:http/http.dart' as http;
+
+Future<void> main() async {
+  final client = http.Client();
+  try {
+    final request = http.ProgressTrackingMultipartRequest(
+      'POST',
+      Uri.https('example.com', 'upload'),
+      onSendProgress: (bytes, total) {
+        // `total` is `null` if the size of the request body is not known.
+        print('Sent $bytes of $total bytes');
+      },
+      onReceiveProgress: (bytes, total) {
+        // `total` is `null` if the server did not send a content length.
+        print('Received $bytes of $total bytes');
+      },
+    )..files.add(await http.MultipartFile.fromPath('file', 'video.mp4'));
+
+    final response = await client.send(request);
+    // Receive progress is reported while the response stream is consumed.
+    await response.stream.drain<void>();
+  } finally {
+    client.close();
+  }
+}
+```
+
+Send progress counts the bytes that have been handed to the network stack, so
+it can run slightly ahead of what the server has received.
+[`BrowserClient`][browserclient] cannot observe the request body while it is
+being sent, so it reports send progress once, after the complete body has been
+sent.
+
+[progresstracking]: https://pub.dev/documentation/http/latest/http/ProgressTracking-class.html
+[progresstrackingrequest]: https://pub.dev/documentation/http/latest/http/ProgressTrackingRequest-class.html
+
 
 ## Choosing an implementation
 

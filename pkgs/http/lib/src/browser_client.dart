@@ -20,6 +20,7 @@ import 'abortable.dart';
 import 'base_client.dart';
 import 'base_request.dart';
 import 'exception.dart';
+import 'progress.dart';
 import 'streamed_response.dart';
 
 /// Create a [BrowserClient].
@@ -164,6 +165,13 @@ class BrowserClient extends BaseClient {
         ),
       ).toDart;
 
+      // `fetch` does not report upload progress, so all that is known is that
+      // the body has been sent once the response headers are available.
+      if (request case ProgressTracking(:final onSendProgress?)
+          when bodyBytes.isNotEmpty) {
+        onSendProgress(bodyBytes.length, request.contentLength);
+      }
+
       final contentLengthHeader = response.headers.get('content-length');
 
       final contentLength = contentLengthHeader != null
@@ -184,7 +192,16 @@ class BrowserClient extends BaseClient {
       }.toJS);
 
       return StreamedResponseV2(
-        _bodyToStream(request.url, response, onDone: abortHandler?.clear),
+        _bodyToStream(
+          request.url,
+          response,
+          onDone: abortHandler?.clear,
+          onReceiveProgress: switch (request) {
+            ProgressTracking(:final onReceiveProgress) => onReceiveProgress,
+            _ => null,
+          },
+          contentLength: contentLength,
+        ),
         response.status,
         headers: headers,
         request: request,
@@ -235,11 +252,19 @@ Stream<List<int>> _bodyToStream(
   Uri requestUrl,
   Response response, {
   void Function()? onDone,
+  ProgressCallback? onReceiveProgress,
+  int? contentLength,
 }) =>
     Stream.multi(
       isBroadcast: false,
-      (listener) =>
-          _readStreamBody(requestUrl, response, listener, onDone: onDone),
+      (listener) => _readStreamBody(
+        requestUrl,
+        response,
+        listener,
+        onDone: onDone,
+        onReceiveProgress: onReceiveProgress,
+        contentLength: contentLength,
+      ),
     );
 
 Future<void> _readStreamBody(
@@ -247,6 +272,8 @@ Future<void> _readStreamBody(
   Response response,
   MultiStreamController<List<int>> controller, {
   void Function()? onDone,
+  ProgressCallback? onReceiveProgress,
+  int? contentLength,
 }) async {
   try {
     final reader = response.body?.getReader() as ReadableStreamDefaultReader?;
@@ -259,6 +286,7 @@ Future<void> _readStreamBody(
     Completer<void>? resumeSignal;
     var cancelled = false;
     var hadError = false;
+    var bytesReceived = 0;
     controller
       ..onResume = () {
         if (resumeSignal case final resume?) {
@@ -322,7 +350,12 @@ Future<void> _readStreamBody(
         // which is what we need.
         // We can use addSync here because we're only forwarding this async
         // event.
-        controller.addSync((chunk.value! as JSUint8Array).toDart);
+        final bytes = (chunk.value! as JSUint8Array).toDart;
+        if (onReceiveProgress != null && bytes.isNotEmpty) {
+          bytesReceived += bytes.length;
+          onReceiveProgress(bytesReceived, contentLength);
+        }
+        controller.addSync(bytes);
       }
 
       // Check pause/cancel state immediately *after* delivering event,

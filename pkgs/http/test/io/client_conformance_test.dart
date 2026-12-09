@@ -18,6 +18,8 @@ void main() {
     correctlyHandlesNullHeaderValues:
         false, // https://github.com/dart-lang/sdk/issues/56636
     supportsAbort: true,
+    supportsSendProgress: true,
+    supportsReceiveProgress: true,
   );
   testLeaks(IOClient.new, supportsAbort: true);
 }

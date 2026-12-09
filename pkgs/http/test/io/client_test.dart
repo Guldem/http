@@ -299,4 +299,97 @@ void main() {
     expect(response.statusCode, equals(200));
     client.close();
   });
+
+  group('progress', () {
+    late HttpServer server;
+    late Uri url;
+    late Future<Uint8List> receivedBody;
+
+    setUp(() async {
+      final body = Completer<Uint8List>();
+      receivedBody = body.future;
+      server = await HttpServer.bind('localhost', 0);
+      url = Uri.http('localhost:${server.port}', '');
+      server.listen((request) async {
+        final bytes = BytesBuilder(copy: false);
+        try {
+          await request.forEach(bytes.add);
+        } on HttpException {
+          // The client aborted the request.
+          return;
+        }
+        body.complete(bytes.takeBytes());
+        await request.response.close();
+      });
+    });
+    tearDown(() => server.close(force: true));
+
+    test('reports a request body that is a single chunk in several events',
+        () async {
+      final body = Uint8List.fromList(
+          List.generate(1024 * 1024 + 1, (i) => i % 251, growable: false));
+      final progress = <(int, int?)>[];
+      final client = http.Client();
+      final request = http.ProgressTrackingRequest('POST', url,
+          onSendProgress: (bytes, total) => progress.add((bytes, total)))
+        ..bodyBytes = body;
+
+      final response = await client.send(request);
+      await response.stream.drain<void>();
+      client.close();
+
+      expect(await receivedBody, body);
+      expect(progress.length, greaterThan(1));
+      expect(progress.first, (64 * 1024, body.length));
+      expect(progress.last, (body.length, body.length));
+    });
+
+    test('reports a large chunk that is not typed data in several events',
+        () async {
+      final body = List.generate(200000, (i) => i % 251);
+      final progress = <(int, int?)>[];
+      final client = http.Client();
+      final request = http.ProgressTrackingStreamedRequest('POST', url,
+          onSendProgress: (bytes, total) => progress.add((bytes, total)));
+      request.sink.add(body);
+      unawaited(request.sink.close());
+
+      final response = await client.send(request);
+      await response.stream.drain<void>();
+      client.close();
+
+      expect(await receivedBody, body);
+      expect(progress.length, greaterThan(1));
+      expect(progress.last, (body.length, null));
+    });
+
+    test('stops reporting when the request is aborted', () async {
+      final abortTrigger = Completer<void>();
+      final firstProgress = Completer<void>();
+      final progress = <(int, int?)>[];
+      final client = http.Client();
+      final request = http.ProgressTrackingStreamedRequest('POST', url,
+          abortTrigger: abortTrigger.future, onSendProgress: (bytes, total) {
+        progress.add((bytes, total));
+        if (!firstProgress.isCompleted) firstProgress.complete();
+      });
+
+      final responseFuture = client.send(request);
+      request.sink.add([1, 2, 3]);
+      await firstProgress.future;
+
+      abortTrigger.complete();
+      await expectLater(
+          responseFuture, throwsA(isA<http.RequestAbortedException>()));
+
+      for (var i = 0; i < 10; ++i) {
+        request.sink.add([1, 2, 3]);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await request.sink.close();
+      client.close();
+
+      expect(progress, [(3, null)]);
+    });
+  });
 }

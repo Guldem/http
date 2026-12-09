@@ -12,6 +12,7 @@ import 'src/isolate_test.dart';
 import 'src/leak_tests.dart';
 import 'src/multipart_tests.dart';
 import 'src/multiple_clients_tests.dart';
+import 'src/progress_tests.dart';
 import 'src/redirect_tests.dart';
 import 'src/request_body_streamed_tests.dart';
 import 'src/request_body_tests.dart';
@@ -34,6 +35,7 @@ export 'src/isolate_test.dart' show testIsolate;
 export 'src/leak_tests.dart' show testLeaks;
 export 'src/multipart_tests.dart' show testMultipartRequests;
 export 'src/multiple_clients_tests.dart' show testMultipleClients;
+export 'src/progress_tests.dart' show testProgress;
 export 'src/redirect_tests.dart' show testRedirect;
 export 'src/request_body_streamed_tests.dart' show testRequestBodyStreamed;
 export 'src/request_body_tests.dart' show testRequestBody;
@@ -96,6 +98,12 @@ export 'src/server_errors_test.dart' show testServerErrors;
 /// If [supportsAbort] is `false` then tests that assume that requests can be
 /// aborted will be skipped.
 ///
+/// If [supportsSendProgress] is `false` then tests that assume that the
+/// [Client] calls [ProgressTracking.onSendProgress] will be skipped.
+///
+/// If [supportsReceiveProgress] is `false` then tests that assume that the
+/// [Client] calls [ProgressTracking.onReceiveProgress] will be skipped.
+///
 /// Does not run [testLeaks], which is slow.
 ///
 /// The tests are run against a series of HTTP servers that are started by the
@@ -117,6 +125,8 @@ void testAll(
   bool canReceiveSetCookieHeaders = false,
   bool supportsMultipartRequest = true,
   bool supportsAbort = false,
+  bool supportsSendProgress = false,
+  bool supportsReceiveProgress = false,
 }) {
   testRequestBody(clientFactory);
   testRequestBodyStreamed(clientFactory,
@@ -153,4 +163,10 @@ void testAll(
       supportsAbort: supportsAbort,
       canStreamRequestBody: canStreamRequestBody,
       canStreamResponseBody: canStreamResponseBody);
+  testProgress(clientFactory,
+      supportsSendProgress: supportsSendProgress,
+      supportsReceiveProgress: supportsReceiveProgress,
+      canStreamRequestBody: canStreamRequestBody,
+      canStreamResponseBody: canStreamResponseBody,
+      supportsMultipartRequest: supportsMultipartRequest);
 }

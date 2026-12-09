@@ -362,6 +362,51 @@ void main() {
     );
   });
 
+  test('forwards progress callbacks to the inner client', () async {
+    void onSendProgress(int bytes, int? total) {}
+    void onReceiveProgress(int bytes, int? total) {}
+    final abortTrigger = Completer<void>().future;
+
+    var count = 0;
+    final client = RetryClient(
+      MockClient.streaming(
+        expectAsync2(
+          (request, body) async {
+            expect(
+              request,
+              isA<ProgressTracking>()
+                  .having(
+                      (r) => r.onSendProgress, 'onSendProgress', onSendProgress)
+                  .having((r) => r.onReceiveProgress, 'onReceiveProgress',
+                      onReceiveProgress),
+            );
+            expect(
+              request,
+              isA<Abortable>()
+                  .having((r) => r.abortTrigger, 'abortTrigger', abortTrigger),
+            );
+            await body.drain<void>();
+            return StreamedResponse(
+                const Stream.empty(), ++count == 1 ? 503 : 200);
+          },
+          count: 2,
+        ),
+      ),
+      delay: (_) => Duration.zero,
+    );
+
+    final response = await client.send(
+      ProgressTrackingRequest(
+        'POST',
+        Uri.http('example.org', ''),
+        abortTrigger: abortTrigger,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      )..body = 'body',
+    );
+    expect(response.statusCode, 200);
+  });
+
   test('retryDelay callback is used when Retry-After header is present', () {
     FakeAsync().run((fake) {
       var count = 0;

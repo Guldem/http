@@ -206,8 +206,21 @@ final class RetryClient extends BaseClient {
 
   /// Returns a copy of [original] with the given [body].
   StreamedRequest _copyRequest(BaseRequest original, Stream<List<int>> body) {
+    final abortTrigger = switch (original) {
+      Abortable(:final abortTrigger) => abortTrigger,
+      _ => null,
+    };
+
     final StreamedRequest request;
-    if (original case Abortable(:final abortTrigger?)) {
+    if (original is ProgressTracking) {
+      request = ProgressTrackingStreamedRequest(
+        original.method,
+        original.url,
+        abortTrigger: abortTrigger,
+        onSendProgress: original.onSendProgress,
+        onReceiveProgress: original.onReceiveProgress,
+      );
+    } else if (abortTrigger != null) {
       request = AbortableStreamedRequest(
         original.method,
         original.url,
