@@ -8,6 +8,7 @@ import 'abortable.dart';
 import 'base_client.dart';
 import 'base_request.dart';
 import 'byte_stream.dart';
+import 'progress_tracking.dart';
 import 'request.dart';
 import 'response.dart';
 import 'streamed_request.dart';
@@ -31,6 +32,8 @@ final _pngImageData = base64Decode(
 /// This client does not support aborting requests directly - it is the
 /// handler's responsibility to throw [RequestAbortedException] as and when
 /// necessary.
+///
+/// This client does not report the progress of [ProgressTracking] requests.
 class MockClient extends BaseClient {
   /// The handler for receiving [StreamedRequest]s and sending
   /// [StreamedResponse]s.

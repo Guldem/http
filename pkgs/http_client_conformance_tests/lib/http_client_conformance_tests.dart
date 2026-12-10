@@ -167,6 +167,5 @@ void testAll(
       supportsSendProgress: supportsSendProgress,
       supportsReceiveProgress: supportsReceiveProgress,
       canStreamRequestBody: canStreamRequestBody,
-      canStreamResponseBody: canStreamResponseBody,
-      supportsMultipartRequest: supportsMultipartRequest);
+      canStreamResponseBody: canStreamResponseBody);
 }

@@ -20,8 +20,9 @@ import 'abortable.dart';
 import 'base_client.dart';
 import 'base_request.dart';
 import 'exception.dart';
-import 'progress.dart';
+import 'progress_tracking.dart';
 import 'streamed_response.dart';
+import 'utils.dart';
 
 /// Create a [BrowserClient].
 ///
@@ -191,17 +192,19 @@ class BrowserClient extends BaseClient {
         headers[header.toLowerCase()] = value;
       }.toJS);
 
+      var body =
+          _bodyToStream(request.url, response, onDone: abortHandler?.clear);
+      if (request case ProgressTracking(:final onReceiveProgress?)) {
+        // The content length of a response with a content encoding is the
+        // size of the encoded body, which the received bytes cannot be
+        // compared to.
+        final encoded = response.headers.get('content-encoding') != null;
+        body = trackProgress(
+            body, onReceiveProgress, encoded ? null : contentLength);
+      }
+
       return StreamedResponseV2(
-        _bodyToStream(
-          request.url,
-          response,
-          onDone: abortHandler?.clear,
-          onReceiveProgress: switch (request) {
-            ProgressTracking(:final onReceiveProgress) => onReceiveProgress,
-            _ => null,
-          },
-          contentLength: contentLength,
-        ),
+        body,
         response.status,
         headers: headers,
         request: request,
@@ -252,19 +255,11 @@ Stream<List<int>> _bodyToStream(
   Uri requestUrl,
   Response response, {
   void Function()? onDone,
-  ProgressCallback? onReceiveProgress,
-  int? contentLength,
 }) =>
     Stream.multi(
       isBroadcast: false,
-      (listener) => _readStreamBody(
-        requestUrl,
-        response,
-        listener,
-        onDone: onDone,
-        onReceiveProgress: onReceiveProgress,
-        contentLength: contentLength,
-      ),
+      (listener) =>
+          _readStreamBody(requestUrl, response, listener, onDone: onDone),
     );
 
 Future<void> _readStreamBody(
@@ -272,8 +267,6 @@ Future<void> _readStreamBody(
   Response response,
   MultiStreamController<List<int>> controller, {
   void Function()? onDone,
-  ProgressCallback? onReceiveProgress,
-  int? contentLength,
 }) async {
   try {
     final reader = response.body?.getReader() as ReadableStreamDefaultReader?;
@@ -286,7 +279,6 @@ Future<void> _readStreamBody(
     Completer<void>? resumeSignal;
     var cancelled = false;
     var hadError = false;
-    var bytesReceived = 0;
     controller
       ..onResume = () {
         if (resumeSignal case final resume?) {
@@ -350,12 +342,7 @@ Future<void> _readStreamBody(
         // which is what we need.
         // We can use addSync here because we're only forwarding this async
         // event.
-        final bytes = (chunk.value! as JSUint8Array).toDart;
-        if (onReceiveProgress != null && bytes.isNotEmpty) {
-          bytesReceived += bytes.length;
-          onReceiveProgress(bytesReceived, contentLength);
-        }
-        controller.addSync(bytes);
+        controller.addSync((chunk.value! as JSUint8Array).toDart);
       }
 
       // Check pause/cancel state immediately *after* delivering event,

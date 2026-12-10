@@ -14,6 +14,7 @@ import 'package:stream_channel/stream_channel.dart';
 /// The response is controlled by the query parameters of the request URL:
 ///  - `length`: the size of the response body in bytes (defaults to 0)
 ///  - `chunked`: if present, the response has no "Content-Length" header
+///  - `gzip`: if present, the response body is compressed
 ///  - `paused`: if present, only the first half of the response body is sent
 ///    until `true` is received
 ///
@@ -43,15 +44,27 @@ void hybridMain(StreamChannel<Object?> channel) async {
     }
 
     var requestLength = 0;
-    await request.forEach((chunk) => requestLength += chunk.length);
+    try {
+      await request.forEach((chunk) => requestLength += chunk.length);
+    } on HttpException {
+      // The client stopped sending the request.
+      return;
+    }
     channel.sink.add(requestLength);
 
     final parameters = request.uri.queryParameters;
-    final length = int.parse(parameters['length'] ?? '0');
     final response = request.response;
     response.headers.set('Content-Type', 'application/octet-stream');
+    List<int> body = Uint8List(int.parse(parameters['length'] ?? '0'));
+    if (parameters.containsKey('gzip')) {
+      response.headers
+        ..set('Content-Encoding', 'gzip')
+        // Clients that run in the browser cannot read the header otherwise.
+        ..set('Access-Control-Expose-Headers', 'Content-Encoding');
+      body = gzip.encode(body);
+    }
     if (!parameters.containsKey('chunked')) {
-      response.contentLength = length;
+      response.contentLength = body.length;
     }
 
     if (parameters.containsKey('paused')) {
@@ -59,12 +72,12 @@ void hybridMain(StreamChannel<Object?> channel) async {
       response
         // Without this the first half stays in the buffer of the response.
         ..bufferOutput = false
-        ..add(Uint8List(length ~/ 2));
+        ..add(body.sublist(0, body.length ~/ 2));
       await response.flush();
       await resume.future;
-      response.add(Uint8List(length - length ~/ 2));
+      response.add(body.sublist(body.length ~/ 2));
     } else {
-      response.add(Uint8List(length));
+      response.add(body);
     }
     unawaited(response.close());
   });

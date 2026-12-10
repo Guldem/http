@@ -280,10 +280,15 @@ Future<void> main() async {
 ```
 
 Send progress counts the bytes that have been handed to the network stack, so
-it can run slightly ahead of what the server has received.
+it is ahead of what the server has received.
 [`BrowserClient`][browserclient] cannot observe the request body while it is
 being sent, so it reports send progress once, after the complete body has been
 sent.
+
+The `total` of a response that was compressed by the server is `null`.
+
+The `ProgressTracking` request classes also accept an `abortTrigger`, so that
+[a request can be aborted](#aborting-requests) while its progress is tracked.
 
 [progresstracking]: https://pub.dev/documentation/http/latest/http/ProgressTracking-class.html
 [progresstrackingrequest]: https://pub.dev/documentation/http/latest/http/ProgressTrackingRequest-class.html

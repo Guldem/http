@@ -10,7 +10,7 @@ import 'package:http_parser/http_parser.dart';
 import 'abortable.dart';
 import 'base_request.dart';
 import 'byte_stream.dart';
-import 'progress.dart';
+import 'progress_tracking.dart';
 import 'utils.dart';
 
 /// An HTTP request where the entire request body is known in advance.
@@ -224,9 +224,6 @@ final class AbortableRequest extends Request with Abortable {
 /// A [Request] which supports progress reporting using
 /// [onSendProgress] and [onReceiveProgress], and abortion using
 /// [abortTrigger].
-///
-/// A future breaking version of 'package:http' will merge this into
-/// [Request], making it a requirement.
 final class ProgressTrackingRequest extends Request
     with Abortable, ProgressTracking {
   ProgressTrackingRequest(super.method, super.url,

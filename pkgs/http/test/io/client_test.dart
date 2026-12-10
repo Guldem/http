@@ -304,15 +304,18 @@ void main() {
     late HttpServer server;
     late Uri url;
     late Future<Uint8List> receivedBody;
+    late Future<void> readBody;
 
     setUp(() async {
       final body = Completer<Uint8List>();
       receivedBody = body.future;
+      readBody = Future.value();
       server = await HttpServer.bind('localhost', 0);
       url = Uri.http('localhost:${server.port}', '');
       server.listen((request) async {
         final bytes = BytesBuilder(copy: false);
         try {
+          await readBody;
           await request.forEach(bytes.add);
         } on HttpException {
           // The client aborted the request.
@@ -341,6 +344,36 @@ void main() {
       expect(await receivedBody, body);
       expect(progress.length, greaterThan(1));
       expect(progress.first, (64 * 1024, body.length));
+      expect(progress.last, (body.length, body.length));
+    });
+
+    test('reports a request body as the server reads it', () async {
+      // The body does not fit in the buffers of the sockets, so it can only be
+      // written completely once the server reads it.
+      final body = Uint8List(32 * 1024 * 1024);
+      final startReading = Completer<void>();
+      readBody = startReading.future;
+      final firstProgress = Completer<void>();
+      final progress = <(int, int?)>[];
+      final client = http.Client();
+      final request = http.ProgressTrackingRequest('POST', url,
+          onSendProgress: (bytes, total) {
+        progress.add((bytes, total));
+        if (!firstProgress.isCompleted) firstProgress.complete();
+      })
+        ..bodyBytes = body;
+
+      final responseFuture = client.send(request);
+      await firstProgress.future;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(progress.last.$1, lessThan(body.length));
+
+      startReading.complete();
+      final response = await responseFuture;
+      await response.stream.drain<void>();
+      client.close();
+
+      expect(await receivedBody, hasLength(body.length));
       expect(progress.last, (body.length, body.length));
     });
 

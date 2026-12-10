@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:http_parser/http_parser.dart';
 
 import 'byte_stream.dart';
+import 'progress_tracking.dart';
 
 /// Converts a [Map] from parameter names to values to a URL query string.
 ///
@@ -84,3 +85,20 @@ Stream<T> onDone<T>(Stream<T> stream, void Function() onDone) =>
       sink.close();
       onDone();
     }));
+
+/// Returns a stream that emits the events of [stream] and calls [onProgress]
+/// with the number of bytes emitted so far for every chunk.
+Stream<List<int>> trackProgress(
+  Stream<List<int>> stream,
+  ProgressCallback onProgress,
+  int? total,
+) {
+  var bytes = 0;
+  return stream.map((chunk) {
+    if (chunk.isNotEmpty) {
+      bytes += chunk.length;
+      onProgress(bytes, total);
+    }
+    return chunk;
+  });
+}

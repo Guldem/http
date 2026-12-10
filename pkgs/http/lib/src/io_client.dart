@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import '../http.dart';
 import 'io_streamed_response.dart';
+import 'utils.dart';
 
 /// Create an [IOClient].
 ///
@@ -112,8 +113,13 @@ class IOClient extends BaseClient {
 
     Stream<List<int>> stream = request.finalize();
     if (request case ProgressTracking(:final onSendProgress?)) {
-      stream =
-          _trackSendProgress(stream, onSendProgress, request.contentLength);
+      // Large chunks are split so that a body that is available all at once
+      // (such as that of a [Request]) is reported in more than one event.
+      // `dart:io` pauses the stream while the socket is busy, which keeps the
+      // remaining pieces queued, so they are reported as the socket accepts
+      // them.
+      stream = trackProgress(
+          stream.expand(_splitChunk), onSendProgress, request.contentLength);
     }
 
     try {
@@ -187,27 +193,12 @@ class IOClient extends BaseClient {
         }
       }
 
-      final contentLength =
-          response.contentLength == -1 ? null : response.contentLength;
-
-      final onReceiveProgress = switch (request) {
-        ProgressTracking(:final onReceiveProgress) => onReceiveProgress,
-        _ => null,
-      };
-      var bytesReceived = 0;
-
       responseController = StreamController(
         onListen: () {
           if (abortHandler?.isAborted ?? false) return;
           responseListenStarted = true;
           ioResponseSubscription = response.listen(
-            (chunk) {
-              if (onReceiveProgress != null && chunk.isNotEmpty) {
-                bytesReceived += chunk.length;
-                onReceiveProgress(bytesReceived, contentLength);
-              }
-              responseController.add(chunk);
-            },
+            responseController.add,
             onDone: () {
               // `responseController.close` will trigger the `onCancel`
               // callback. Assign `ioResponseSubscription` to `null` to avoid
@@ -258,8 +249,20 @@ class IOClient extends BaseClient {
 
       abortHandler?.setHandler(abortResponse);
 
+      final contentLength =
+          response.contentLength == -1 ? null : response.contentLength;
+      var responseStream = responseController.stream;
+      if (request case ProgressTracking(:final onReceiveProgress?)) {
+        // The content length of a decompressed response is the size of the
+        // compressed body, which the received bytes cannot be compared to.
+        final decompressed = response.compressionState ==
+            HttpClientResponseCompressionState.decompressed;
+        responseStream = trackProgress(responseStream, onReceiveProgress,
+            decompressed ? null : contentLength);
+      }
+
       return _IOStreamedResponseV2(
-        responseController.stream,
+        responseStream,
         response.statusCode,
         contentLength: contentLength,
         request: request,
@@ -286,40 +289,15 @@ class IOClient extends BaseClient {
   }
 }
 
-/// The largest chunk of a request body that is written at once when the
+/// The largest piece of a request body that is written at once when the
 /// progress of the request is tracked.
 const _sendProgressChunkSize = 64 * 1024;
 
-/// Returns a stream that emits the bytes of [body] and calls [onSendProgress]
-/// as they are handed to `dart:io`.
-///
-/// Chunks larger than [_sendProgressChunkSize] are split so that bodies that
-/// are available all at once (such as that of a [Request]) report more than
-/// one progress event. `dart:io` pauses the stream while the socket is busy,
-/// so the pieces are handed over as the socket accepts them.
-Stream<List<int>> _trackSendProgress(
-  Stream<List<int>> body,
-  ProgressCallback onSendProgress,
-  int? total,
-) {
-  var bytesSent = 0;
-  return body.expand(_splitChunk).map((chunk) {
-    bytesSent += chunk.length;
-    onSendProgress(bytesSent, total);
-    return chunk;
-  });
-}
-
 Iterable<List<int>> _splitChunk(List<int> chunk) sync* {
-  if (chunk.length <= _sendProgressChunkSize) {
-    if (chunk.isNotEmpty) yield chunk;
-    return;
-  }
-  for (var start = 0; start < chunk.length; start += _sendProgressChunkSize) {
-    final end = min(start + _sendProgressChunkSize, chunk.length);
-    yield chunk is Uint8List
-        ? Uint8List.sublistView(chunk, start, end)
-        : chunk.sublist(start, end);
+  final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+  for (var start = 0; start < bytes.length; start += _sendProgressChunkSize) {
+    yield Uint8List.sublistView(
+        bytes, start, min(start + _sendProgressChunkSize, bytes.length));
   }
 }
 

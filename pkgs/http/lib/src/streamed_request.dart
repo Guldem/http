@@ -8,7 +8,7 @@ import 'abortable.dart';
 import 'base_client.dart';
 import 'base_request.dart';
 import 'byte_stream.dart';
-import 'progress.dart';
+import 'progress_tracking.dart';
 
 /// An HTTP request where the request body is sent asynchronously after the
 /// connection has been established and the headers have been sent.
@@ -71,9 +71,6 @@ final class AbortableStreamedRequest extends StreamedRequest with Abortable {
 /// A [StreamedRequest] which supports progress reporting using
 /// [onSendProgress] and [onReceiveProgress], and abortion using
 /// [abortTrigger].
-///
-/// A future breaking version of 'package:http' will merge this into
-/// [StreamedRequest], making it a requirement.
 final class ProgressTrackingStreamedRequest extends StreamedRequest
     with Abortable, ProgressTracking {
   ProgressTrackingStreamedRequest(super.method, super.url,

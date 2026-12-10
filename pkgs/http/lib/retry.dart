@@ -92,6 +92,10 @@ final class RetryClient extends BaseClient {
   /// forward any [RequestAbortedException]s thrown. A request will not be
   /// retried if it is aborted (even if the inner client does not support
   /// aborting requests).
+  ///
+  /// If the inner client supports [ProgressTracking], then the progress of
+  /// every attempt is reported, so the number of bytes sent starts again from
+  /// zero when a request is retried.
   RetryClient(
     this._inner, {
     int retries = 3,

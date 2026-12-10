@@ -19,7 +19,9 @@ typedef ProgressCallback = void Function(int bytes, int? total);
 /// Progress is only reported when the request is sent using [Client.send] or
 /// [BaseRequest.send].
 ///
-/// The callbacks must not throw.
+/// The callbacks should not throw. An error thrown by [onSendProgress] makes
+/// [Client.send] fail, and an error thrown by [onReceiveProgress] is emitted
+/// by [StreamedResponse.stream].
 ///
 /// Some clients may not support progress reporting, or may only support it in
 /// one direction.
@@ -27,8 +29,9 @@ abstract mixin class ProgressTracking implements BaseRequest {
   /// Called as the request body is sent.
   ///
   /// `bytes` is the number of body bytes that have been handed to the
-  /// underlying transport so far. Those bytes may still be buffered, so this
-  /// can run slightly ahead of what the server has received. `total` is
+  /// underlying transport so far. Those bytes may still be buffered by the
+  /// operating system, so this is ahead of what the server has received, and
+  /// a small body may be reported in full right away. `total` is
   /// [BaseRequest.contentLength].
   ///
   /// Not called for requests without a body.
@@ -40,9 +43,14 @@ abstract mixin class ProgressTracking implements BaseRequest {
 
   /// Called as the response body is received.
   ///
-  /// `bytes` is the number of body bytes that have been delivered to
-  /// [StreamedResponse.stream] so far, so no progress is reported until that
-  /// stream is listened to. `total` is [BaseResponse.contentLength].
+  /// `bytes` is the number of body bytes of [StreamedResponse.stream] that
+  /// have been received so far. `total` is [BaseResponse.contentLength].
+  ///
+  /// If the client decompressed the response body, then `total` is `null`,
+  /// because the content length is the size of the compressed body. Clients
+  /// that run in the browser can only detect this if they can read the
+  /// "Content-Encoding" header, which requires the server to expose it for
+  /// cross-origin requests.
   ///
   /// Not called for responses without a body.
   abstract final ProgressCallback? onReceiveProgress;

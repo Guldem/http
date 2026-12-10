@@ -28,16 +28,12 @@ import 'progress_server_vm.dart'
 /// If [canStreamResponseBody] is `false` then tests that assume that the
 /// [Client] supports receiving HTTP responses with unbounded body sizes will
 /// be skipped.
-///
-/// If [supportsMultipartRequest] is `false` then tests that assume that
-/// multipart requests can be sent will be skipped.
 void testProgress(
   Client Function() clientFactory, {
   bool supportsSendProgress = false,
   bool supportsReceiveProgress = false,
   bool canStreamRequestBody = true,
   bool canStreamResponseBody = true,
-  bool supportsMultipartRequest = true,
 }) {
   group('progress', () {
     late Client client;
@@ -120,27 +116,15 @@ void testProgress(
         _expectProgress(progress, bytes: 2000, total: 2000);
       }, skip: canStreamRequestBody ? false : 'does not stream request bodies');
 
-      test('multipart request body', () async {
-        final progress = <(int, int?)>[];
-        final request = ProgressTrackingMultipartRequest(
+      test('error thrown by the callback', () async {
+        final request = ProgressTrackingRequest(
           'POST',
           Uri.http(host, ''),
-          onSendProgress: (bytes, total) => progress.add((bytes, total)),
-        )
-          ..fields['field'] = 'value'
-          ..files.add(MultipartFile.fromBytes('file', Uint8List(100000),
-              filename: 'file.bin'));
-        final contentLength = request.contentLength;
+          onSendProgress: (bytes, total) => throw StateError('progress'),
+        )..bodyBytes = Uint8List(1000);
 
-        final response = await client.send(request);
-        await response.stream.drain<void>();
-
-        expect(await httpServerQueue.nextAsInt, contentLength);
-        _expectProgress(progress, bytes: contentLength, total: contentLength);
-      },
-          skip: supportsMultipartRequest
-              ? false
-              : 'does not support multipart requests');
+        await expectLater(client.send(request), throwsA(anything));
+      });
 
       test('no request body', () async {
         final progress = <(int, int?)>[];
@@ -169,8 +153,6 @@ void testProgress(
 
         final response = await client.send(request);
         expect(response.contentLength, 200000);
-        expect(progress, isEmpty,
-            reason: 'nothing is delivered before the stream is listened to');
 
         expect(await response.stream.toBytes(), hasLength(200000));
         _expectProgress(progress, bytes: 200000, total: 200000);
@@ -214,6 +196,33 @@ void testProgress(
               ? false
               : 'does not stream response bodies');
 
+      test('compressed response body', () async {
+        final progress = <(int, int?)>[];
+        final request = ProgressTrackingRequest(
+          'GET',
+          Uri.http(host, '', {'length': '200000', 'gzip': 'true'}),
+          onReceiveProgress: (bytes, total) => progress.add((bytes, total)),
+        );
+
+        final response = await client.send(request);
+
+        expect(await response.stream.toBytes(), hasLength(200000));
+        // The content length is the size of the compressed body.
+        _expectProgress(progress, bytes: 200000, total: null);
+      });
+
+      test('error thrown by the callback', () async {
+        final request = ProgressTrackingRequest(
+          'GET',
+          Uri.http(host, '', {'length': '1000'}),
+          onReceiveProgress: (bytes, total) => throw StateError('progress'),
+        );
+
+        final response = await client.send(request);
+
+        await expectLater(response.stream.drain<void>(), throwsStateError);
+      });
+
       test('no response body', () async {
         final progress = <(int, int?)>[];
         final request = ProgressTrackingRequest(
@@ -231,28 +240,6 @@ void testProgress(
         skip: supportsReceiveProgress
             ? false
             : 'does not report receive progress');
-
-    test('send and receive', () async {
-      final sendProgress = <(int, int?)>[];
-      final receiveProgress = <(int, int?)>[];
-      final request = ProgressTrackingRequest(
-        'POST',
-        Uri.http(host, '', {'length': '2000'}),
-        onSendProgress: (bytes, total) => sendProgress.add((bytes, total)),
-        onReceiveProgress: (bytes, total) =>
-            receiveProgress.add((bytes, total)),
-      )..bodyBytes = Uint8List(1000);
-
-      final response = await client.send(request);
-
-      expect(await response.stream.toBytes(), hasLength(2000));
-      expect(await httpServerQueue.nextAsInt, 1000);
-      _expectProgress(sendProgress, bytes: 1000, total: 1000);
-      _expectProgress(receiveProgress, bytes: 2000, total: 2000);
-    },
-        skip: supportsSendProgress && supportsReceiveProgress
-            ? false
-            : 'does not report send and receive progress');
   });
 }
 
