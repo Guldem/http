@@ -39,13 +39,6 @@
   ```
 * Fix a bug in `IOClient` where `BaseResponseWithUrl.url` was a bare relative
   `Uri` after a relative redirect.
-* Add `ProgressTracking`, which allows requests to report the progress of
-  their request and response bodies using `onSendProgress` and
-  `onReceiveProgress` callbacks. This is supported by `IOClient`,
-  `BrowserClient` (which reports the request body once, after it has been
-  sent) and `RetryClient`.
-* Add `ProgressTrackingRequest`, `ProgressTrackingMultipartRequest` and
-  `ProgressTrackingStreamedRequest`.
 
 ## 1.6.0
 
